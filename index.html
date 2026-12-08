@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>마인드맵</title>
-<meta name="app-version" content="202612040934">
+<meta name="app-version" content="202612081110">
 <style>
 :root{
   --bg:#e8ecf8;
@@ -738,6 +738,10 @@ table.sheet th.ch .rz:hover{background:color-mix(in srgb,var(--accent) 45%,trans
 .shmenu button:hover{background:var(--accent-soft)}
 .shmenu button.d{color:var(--danger)}
 .shmenu i{height:1px;background:var(--line);margin:3px 2px;display:block}
+.shmenu .mhd{padding:6px 10px 4px;font-size:11.5px;font-weight:800;color:var(--sub)}
+.shmenu button.p{color:var(--accent);font-weight:800}
+.shmenu .mtip{margin:4px 6px 2px;font-size:10.5px;color:var(--sub);white-space:normal;max-width:200px;line-height:1.35}
+table.sheet td.cutm{background-image:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--accent) 14%,transparent) 6px 8px)}
 .shpop{display:flex;gap:6px;padding:7px}
 .shpop .sw{width:22px;height:22px;border-radius:6px;box-shadow:inset 0 0 0 1px #0003}
 .shpop .sw.none{background:var(--bg);color:var(--sub);font-weight:800;box-shadow:inset 0 0 0 1px var(--line)}
@@ -3753,7 +3757,7 @@ function exportPNG(){
 }
 
 /* ===================== 새 버전 알림 (PC: 다운로드 · 폰/웹: 새로고침) ===================== */
-const APP_VER = '202612040934';
+const APP_VER = '202612081110';
 const PAGES_URL = 'https://1000dayago.github.io/mindmap/index.html';
 function verFmt(v){ return v.length===12 ? v.slice(0,4)+'.'+v.slice(4,6)+'.'+v.slice(6,8)+' '+v.slice(8,10)+':'+v.slice(10) : v; }
 function verBar(remote, text){
@@ -8969,6 +8973,7 @@ const SB = { colW:84, rowH:28, hdrH:24, rhW:46, fs:14 };
 let sheetZoomV = 1; try{ sheetZoomV = clamp(parseFloat(localStorage.getItem('mm_sheet_zoom'))||1, .2, 2.5); }catch(e){}
 const sheetSelStore = {};   // 노드별 마지막 선택 위치
 let sheetClip = null;       // 앱 안에서 복사한 칸 (수식 원문 유지)
+let sheetLineCut = null;    // 잘라낸 행·열 통째: { nid, axis:'r'|'c', idx:[원래 번호], lines:[{ cells, fmt, size }], R, C }
 let sheetFlush = null;      // 편집 중인 칸을 확정하는 함수 (노드 이동·닫기 전에 호출)
 let sheetRangeMode = false; // 터치 범위 선택 모드
 const BG_SWATCH = ['#fff3b0','#ffd9c9','#d8f3dc','#d6e8ff','#eadcff','#e6e6e6','#fecaca','#fed7aa','#bbf7d0','#bae6fd','#fbcfe8','#cbd5e1'];
@@ -9034,6 +9039,7 @@ function bodyTable(body, n, evMode){
   /* ---------- 상태 ---------- */
   let z = sheetZoomV, calcObj = null, ed = null, drag = null, popOpen = null, lastDown = { r:-1, c:-1, t:0 };
   const st = sheetSelStore[nid] || (sheetSelStore[nid] = { or:0, oc:0, fr:0, fc:0, ar:0, ac:0 });
+  let msel = null;   // Ctrl+클릭으로 여러 행·열 고르기: { axis:'r'|'c', set:Set }
   const useFx = () => !fine();               // 터치 중심 기기: 위쪽 입력줄에서 입력
   const dim = () => { const t = T(); return { R:t.cells.length, C:t.cells[0].length }; };
   (() => { const { R, C } = dim(); ['or','fr','ar'].forEach(k => { st[k] = clamp(st[k]|0, 0, R-1); }); ['oc','fc','ac'].forEach(k => { st[k] = clamp(st[k]|0, 0, C-1); }); })();
@@ -9113,7 +9119,7 @@ function bodyTable(body, n, evMode){
     const b = box(), wholeCols = (b.r1===0 && b.r2===R-1), wholeRows = (b.c1===0 && b.c2===C-1);
     let hh = '<tr style="height:'+HH+'px"><th class="corner" data-all="1" style="height:'+HH+'px"><span class="rz rc" title="눌러서 모든 열·행 크기 자동 맞춤"></span></th>';
     for(let c=0;c<C;c++){
-      const on = c>=b.c1 && c<=b.c2;
+      const on = (c>=b.c1 && c<=b.c2) || !!(msel && msel.axis==='c' && msel.set.has(c));
       hh += '<th class="ch'+(on?' on':'')+((frz.c&&c===0)?' fc':'')+'" data-hc="'+c+'" style="height:'+HH+'px'+((frz.c&&c===0)?';left:'+RW+'px':'')+'">'+colName(c)+'<span class="rz" data-c="'+c+'"></span></th>';
     }
     thead.innerHTML = hh+'</tr>';
@@ -9126,9 +9132,10 @@ function bodyTable(body, n, evMode){
     mgs.forEach(g => { mAnc.set(g.r*64+g.c, g); for(let rr=g.r; rr<g.r+g.rs; rr++) for(let cc=g.c; cc<g.c+g.cs; cc++) if(rr!==g.r || cc!==g.c) mCov.add(rr*64+cc); });
     { let ch = true; while(ch){ ch = false; mgs.forEach(g => { const e = g.r+g.rs-1; if(g.r<first && e>=first){ first = g.r; ch = true; } if(g.r<=last && e>last){ last = e; ch = true; } }); } }
     const calc = getCalc(), refs = refMap();
+    const cutOn = (sheetLineCut && sheetLineCut.nid===nid && sheetLineCut.R===R && sheetLineCut.C===C) ? Object.assign(new Set(sheetLineCut.idx), { axis:sheetLineCut.axis }) : null;
     let out = '';
     const rowHtml = (r) => {
-      const rowOn = r>=b.r1 && r<=b.r2, RHr = rhOf(r);
+      const rowOn = (r>=b.r1 && r<=b.r2) || !!(msel && msel.axis==='r' && msel.set.has(r)), RHr = rhOf(r);
       let s = '<tr style="height:'+RHr+'px"><th class="rh'+(rowOn?' on':'')+((frz.r&&r===0)?' fr':'')+'" data-hr="'+r+'" style="height:'+RHr+'px'+((frz.r&&r===0)?';top:'+HH+'px':'')+'">'+(r+1)+'<span class="rz rr" data-r="'+r+'"></span></th>';
       for(let c=0;c<C;c++){
         if(mCov.has(r*64+c)) continue;
@@ -9138,6 +9145,8 @@ function bodyTable(body, n, evMode){
         const inR = r>=b.r1 && r<=b.r2 && c>=b.c1 && c<=b.c2;
         let cls = 'c';
         if(inR) cls += ' in';
+        else if(msel && (msel.axis==='r' ? msel.set.has(r) : msel.set.has(c))) cls += ' in';
+        if(cutOn && (cutOn.axis==='r' ? cutOn.has(r) : cutOn.has(c))) cls += ' cutm';
         if(inR && r===b.r1) cls += ' et'; if(inR && rE===b.r2) cls += ' eb'; if(inR && c===b.c1) cls += ' el'; if(inR && cE===b.c2) cls += ' er';
         if(r===st.ar && c===st.ac) cls += ' act';
         if(d.err) cls += ' err';
@@ -9269,6 +9278,7 @@ function bodyTable(body, n, evMode){
     refreshTools();
   }
   function setSel(p, o){
+    if(!(o && o.keepM)) msel = null;
     Object.assign(st, p);
     const { R, C } = dim();
     ['or','fr','ar'].forEach(k => { st[k] = clamp(st[k], 0, R-1); }); ['oc','fc','ac'].forEach(k => { st[k] = clamp(st[k], 0, C-1); });
@@ -9600,6 +9610,178 @@ function bodyTable(body, n, evMode){
     mutX(m => { const t = m.nodes[nid].table; t.cells.forEach(row => row.splice(at,count)); if(t.colW) t.colW.splice(at,count); remapAll(t,'c','del',at,count); });
     selOne(st.ar, Math.min(at, dim().C-1));
   }
+  /* ---------- 행·열 통째: 여러 개 고르기 · 삭제 · 잘라낸 행·열 삽입 ---------- */
+  // 지금 고른 행(열) 번호들: Ctrl+클릭 다중 선택 → 아니면 행(열) 전체를 고른 범위
+  function lineSel(axis){
+    if(msel && msel.axis===axis && msel.set.size) return [...msel.set].sort((x, y) => x-y);
+    const b = box(), { R, C } = dim();
+    if(axis==='r' && b.c1===0 && b.c2===C-1){ const a = []; for(let r=b.r1;r<=b.r2;r++) a.push(r); return a; }
+    if(axis==='c' && b.r1===0 && b.r2===R-1){ const a = []; for(let c=b.c1;c<=b.c2;c++) a.push(c); return a; }
+    return null;
+  }
+  const lineWord = axis => axis==='r' ? '행' : '열';
+  const lineName = (axis, i) => axis==='r' ? String(i+1) : colName(i);
+  function lineLabel(axis, idx){ return idx.length===1 ? lineName(axis, idx[0])+lineWord(axis) : lineWord(axis)+' '+idx.length+'개'; }
+  function selectLines(axis, idx){   // 행(열) 여러 개를 골라 둔 상태로
+    const { R, C } = dim(), a = idx[0], z2 = idx[idx.length-1];
+    const contig = idx.every((v, i) => i===0 || v===idx[i-1]+1), e2 = contig ? z2 : a;
+    if(axis==='r') setSel({ or:a, oc:0, fr:e2, fc:C-1, ar:a, ac:0 }, { noScroll:true, keepM:!contig });
+    else setSel({ or:0, oc:a, fr:R-1, fc:e2, ar:0, ac:a }, { noScroll:true, keepM:!contig });
+    if(!contig) msel = { axis, set:new Set(idx) };
+    draw();
+  }
+  function lineMergeHit(t, axis, idx){ return (t.mg||[]).some(g => idx.some(i => axis==='r' ? (i>=g.r && i<g.r+g.rs) : (i>=g.c && i<g.c+g.cs))); }
+  // 행(열) 삭제: 지운 자리는 없어지고 아래(오른쪽)가 당겨 올라온다. 떨어져 있는 여러 줄도 한 번에
+  function delLines(axis, idx){
+    const { R, C } = dim(), tot = axis==='r' ? R : C;
+    if(!idx || !idx.length) return;
+    if(idx.length>=tot){ toast(lineWord(axis)+'을 모두 지울 수는 없어요'); return; }
+    calcObj = null;
+    mutX(m => { const t = m.nodes[nid].table;
+      idx.slice().sort((x, y) => y-x).forEach(i => {
+        if(axis==='r'){ t.cells.splice(i,1); if(t.rowHt) t.rowHt.splice(i,1); }
+        else{ t.cells.forEach(row => row.splice(i,1)); if(t.colW) t.colW.splice(i,1); }
+        remapAll(t, axis, 'del', i, 1);
+      });
+    });
+    if(sheetLineCut && sheetLineCut.nid===nid) sheetLineCut = null;
+    msel = null;
+    const first = Math.min(idx[0], (axis==='r' ? dim().R : dim().C)-1);
+    if(axis==='r') selOne(first, st.ac); else selOne(st.ar, first);
+    toast(lineLabel(axis, idx)+'을 삭제했어요');
+  }
+  // 행(열) 잘라내기: 내용과 서식·크기를 기억해 두고 칸은 비운다. 다른 곳에서 '잘라낸 행 삽입'으로 옮겨 넣는다
+  function cutLines(axis, idx){
+    const t = T(), { R, C } = dim();
+    if(!idx || !idx.length) return;
+    if(lineMergeHit(t, axis, idx)){ toast('병합된 칸이 걸쳐 있어 행·열 통째 잘라내기를 할 수 없어요. 병합을 먼저 풀어 주세요'); return; }
+    const lines = idx.map(i => {
+      const cells = axis==='r' ? t.cells[i].slice() : t.cells.map(row => row[i]);
+      const fmt = {};
+      if(t.fmt) for(const k in t.fmt){ const [r, c] = k.split(',').map(Number); if((axis==='r' ? r : c)===i) fmt[axis==='r' ? c : r] = t.fmt[k]; }
+      const size = axis==='r' ? ((t.rowHt && t.rowHt[i]) || 0) : ((t.colW && t.colW[i]) || 0);
+      return { cells, fmt, size };
+    });
+    // 다른 앱에 붙여넣을 수 있게 글자로도 복사 (행이면 그대로, 열이면 세로로)
+    const calc = getCalc();
+    const txt = axis==='r' ? idx.map(i => t.cells[i].map((_, c) => fmtDisplay(calc(i,c), fmtOf(i,c)))) : Array.from({ length:R }, (_, r) => idx.map(c => fmtDisplay(calc(r,c), fmtOf(r,c))));
+    const raw = axis==='r' ? lines.map(l => l.cells.slice()) : Array.from({ length:R }, (_, r) => lines.map(l => l.cells[r]));
+    const text = cellsToTSV(txt);
+    sheetClip = { raw, text, r1:axis==='r' ? idx[0] : 0, c1:axis==='r' ? 0 : idx[0] };
+    try{ copyAny(text, ''); }catch(_){}
+    const list = [];
+    idx.forEach(i => { if(axis==='r'){ for(let c=0;c<C;c++) if(rawAt(i,c)!=='') list.push([i,c,'']); } else { for(let r=0;r<R;r++) if(rawAt(r,i)!=='') list.push([r,i,'']); } });
+    changeCells(list);
+    sheetLineCut = { nid, axis, idx:idx.slice(), lines, R, C };
+    draw();
+    toast(lineLabel(axis, idx)+'을 잘라냈어요 · 넣을 '+lineWord(axis)+'에서 우클릭 → 「잘라낸 '+lineWord(axis)+' 삽입」', null);
+  }
+  // 잘라낸 행(열) 삽입: 고른 칸(행·열) 앞에 새 줄을 만들어 넣고, 비어 있는 원래 자리는 없앤다 (엑셀의 '잘라낸 셀 삽입')
+  function insertCutLines(at){
+    const lc = sheetLineCut; if(!lc || lc.nid!==nid){ toast('먼저 행이나 열을 통째로 잘라내 주세요'); return; }
+    const axis = lc.axis, k = lc.lines.length, { R, C } = dim();
+    if(axis==='r' ? R+k>MAXR : C+k>MAXC){ toast('최대 '+(axis==='r' ? MAXR+'행' : MAXC+'열')+'까지예요'); return; }
+    const same = lc.R===R && lc.C===C;   // 잘라낸 뒤 표 모양이 그대로일 때만 원래 자리를 정리
+    { // 원래 자리가 그대로 비어 있으면: 줄 순서만 바꿔 옮긴다 (엑셀처럼 그 칸을 가리키던 수식도 따라감)
+      const t0 = T(), N = axis==='r' ? R : C, cutS = new Set(lc.idx);
+      const blankAll = same && lc.idx.every(o => axis==='r' ? t0.cells[o].every(v => v==='') : t0.cells.every(row => row[o]===''));
+      const splitMg = (t0.mg||[]).some(g => { const s0 = axis==='r' ? g.r : g.c, e0 = s0+(axis==='r' ? g.rs : g.cs)-1; return s0<at && e0>=at; });
+      if(blankAll && !splitMg){
+        const rest = []; for(let i=0;i<N;i++) if(!cutS.has(i)) rest.push(i);
+        const pos = rest.filter(i => i<at).length;
+        const order = rest.slice(0, pos).concat(lc.idx).concat(rest.slice(pos));   // 새 자리 → 옛 번호
+        const inv = []; order.forEach((o, ni) => { inv[o] = ni; });
+        const lineOf = {}; lc.idx.forEach((o, j) => { lineOf[o] = lc.lines[j]; });
+        const key = axis==='r' ? 'r' : 'c';
+        const remap = f => (!f || f[0]!=='=') ? f : mapFormula(f, (A, B) => {
+          const mv = q => { const o = Object.assign({}, q); if(q[key]<N) o[key] = inv[q[key]]; return o; };
+          if(!B) return refStr(mv(A));
+          const a2 = mv(A), b2 = mv(B); if(a2[key]>b2[key]){ const x = a2[key]; a2[key] = b2[key]; b2[key] = x; }
+          return refStr(a2)+':'+refStr(b2);
+        });
+        calcObj = null;
+        mutX(m => { const t = m.nodes[nid].table, W = axis==='r' ? t.cells[0].length : t.cells.length;
+          const fit = (arr, n) => { const a = (arr||[]).slice(0, n); while(a.length<n) a.push(''); return a; };
+          if(axis==='r') t.cells = order.map(o => lineOf[o] ? fit(lineOf[o].cells, W) : t.cells[o]);
+          else{ const cols = lineOf; t.cells = t.cells.map((row, r) => order.map(o => cols[o] ? (cols[o].cells[r]==null ? '' : cols[o].cells[r]) : row[o])); }
+          for(let r=0;r<t.cells.length;r++) for(let c=0;c<t.cells[r].length;c++){ const v = t.cells[r][c]; if(v && v[0]==='=') t.cells[r][c] = remap(v); }
+          const sz = axis==='r' ? 'rowHt' : 'colW';
+          if(t[sz] || lc.lines.some(l => l.size)){ const old = t[sz] || []; t[sz] = order.map(o => lineOf[o] ? (lineOf[o].size||0) : (old[o]||0)); }
+          { const nf = {};
+            if(t.fmt) for(const k in t.fmt){ const [r, c] = k.split(',').map(Number), o = axis==='r' ? r : c; if(cutS.has(o)) continue; const ni = inv[o]; nf[axis==='r' ? ni+','+c : r+','+ni] = t.fmt[k]; }
+            lc.idx.forEach(o => { const ln = lineOf[o], ni = inv[o]; for(const q in ln.fmt) nf[axis==='r' ? ni+','+q : q+','+ni] = ln.fmt[q]; });
+            if(Object.keys(nf).length) t.fmt = nf; else delete t.fmt; }
+          if(t.mg) t.mg.forEach(g => { if(axis==='r') g.r = inv[g.r]; else g.c = inv[g.c]; });
+        });
+        sheetLineCut = null;
+        const ids = []; for(let j=0;j<k;j++) ids.push(pos+j);
+        selectLines(axis, ids); syncBar();
+        toast('잘라낸 '+lineWord(axis)+' '+k+'개를 '+lineName(axis, pos)+lineWord(axis)+'부터 옮겨 넣었어요');
+        return;
+      }
+    }
+    calcObj = null;
+    let removedBefore = 0;
+    mutX(m => { const t = m.nodes[nid].table;
+      // 1) 넣을 자리에 빈 줄 만들기
+      if(axis==='r'){ const W = t.cells[0].length; for(let i=0;i<k;i++) t.cells.splice(at, 0, Array(W).fill('')); if(t.rowHt) t.rowHt.splice(at, 0, ...Array(k).fill(0)); }
+      else{ t.cells.forEach(row => row.splice(at, 0, ...Array(k).fill(''))); if(t.colW) t.colW.splice(at, 0, ...Array(k).fill(0)); }
+      remapAll(t, axis, 'ins', at, k);
+      // 2) 잘라낸 내용 · 서식 · 크기 채우기
+      lc.lines.forEach((ln, j) => {
+        const ni = at+j, d = ni - lc.idx[j];
+        const H = axis==='r' ? t.cells[0].length : t.cells.length;
+        for(let q=0;q<H;q++){
+          let v = ln.cells[q]; if(v==null) v = '';
+          if(v && v[0]==='=') v = shiftFormula(v, axis==='r' ? d : 0, axis==='r' ? 0 : d);
+          if(axis==='r') t.cells[ni][q] = v; else t.cells[q][ni] = v;
+          const f = ln.fmt[q]; if(f){ t.fmt = t.fmt || {}; t.fmt[axis==='r' ? ni+','+q : q+','+ni] = f; }
+        }
+        if(ln.size){ if(axis==='r'){ t.rowHt = t.rowHt || []; t.rowHt[ni] = ln.size; } else { t.colW = t.colW || []; t.colW[ni] = ln.size; } }
+      });
+      // 3) 원래 자리가 아직 비어 있으면 없애서 당겨 올리기
+      if(same){
+        const olds = lc.idx.map(o => o>=at ? o+k : o).sort((x, y) => y-x);
+        olds.forEach(o => {
+          const blank = axis==='r' ? t.cells[o].every(v => v==='') : t.cells.every(row => row[o]==='');
+          if(!blank) return;
+          if(axis==='r'){ t.cells.splice(o,1); if(t.rowHt) t.rowHt.splice(o,1); } else { t.cells.forEach(row => row.splice(o,1)); if(t.colW) t.colW.splice(o,1); }
+          remapAll(t, axis, 'del', o, 1);
+          if(o<at) removedBefore++;
+        });
+      }
+    });
+    sheetLineCut = null;
+    const na = at - removedBefore, idx = []; for(let j=0;j<k;j++) idx.push(na+j);
+    selectLines(axis, idx); syncBar();
+    toast('잘라낸 '+lineWord(axis)+' '+k+'개를 '+lineName(axis, na)+lineWord(axis)+(axis==='r' ? '부터' : '부터')+' 넣었어요');
+  }
+  // 행·열 머리글 우클릭 메뉴
+  function openLineMenu(axis, x, y){
+    menu.innerHTML = '';
+    const idx = lineSel(axis) || [], n = idx.length, W = lineWord(axis), a = idx[0], z2 = idx[idx.length-1];
+    const contig = idx.every((v, i) => i===0 || v===idx[i-1]+1);
+    const it = (lb, fn, cls) => menu.append(h('button',{ type:'button', class:cls||'', onmousedown:ev => ev.preventDefault(), onclick:() => { menu.classList.add('hidden'); fn(); focusCin(); } }, lb));
+    const sep = () => menu.append(h('i'));
+    menu.append(h('div',{ class:'mhd' }, lineLabel(axis, idx)+' 선택됨'+(n>1 && !contig ? ' (떨어진 '+W+' 포함)' : '')));
+    it(W+' 잘라내기  (옮기기용)', () => cutLines(axis, idx));
+    if(contig) it('복사  Ctrl+C', () => doCopy(false));
+    it('붙여넣기  Ctrl+V', pasteFromButton);
+    const lc = sheetLineCut && sheetLineCut.nid===nid ? sheetLineCut : null;
+    if(lc){ sep(); it('잘라낸 '+lineWord(lc.axis)+' '+lc.lines.length+'개 삽입 ('+(lc.axis===axis ? lineName(axis, a)+W+' 앞에' : '여기 앞에')+')', () => insertCutLines(lc.axis===axis ? a : (lc.axis==='r' ? st.ar : st.ac)), 'p'); }
+    sep();
+    it(axis==='r' ? '위에 행 '+n+'개 삽입' : '왼쪽에 열 '+n+'개 삽입', () => axis==='r' ? insRows(a, n) : insCols(a, n));
+    it(axis==='r' ? '아래에 행 '+n+'개 삽입' : '오른쪽에 열 '+n+'개 삽입', () => axis==='r' ? insRows(z2+1, n) : insCols(z2+1, n));
+    sep();
+    it(lineLabel(axis, idx)+' 삭제 (당겨 올리기)', () => delLines(axis, idx), 'd');
+    it('내용 지우기  Delete', () => { if(contig) clearBox(); else { const { R, C } = dim(), list = []; idx.forEach(i => { if(axis==='r'){ for(let c=0;c<C;c++) if(rawAt(i,c)!=='') list.push([i,c,'']); } else { for(let r=0;r<R;r++) if(rawAt(r,i)!=='') list.push([r,i,'']); } }); changeCells(list); } });
+    if(axis==='c'){ sep(); it('정렬 가→하 (이 열)', () => sortBy(true)); it('정렬 하→가 (이 열)', () => sortBy(false)); }
+    menu.append(h('p',{ class:'mtip' }, 'Ctrl(⌘)을 누른 채 '+W+' 머리글을 누르면 여러 '+W+'을 고를 수 있어요'));
+    menu.classList.remove('hidden');
+    const rr = root.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(x - rr.left, rr.width - 210))+'px';
+    menu.style.top = Math.max(4, Math.min(y - rr.top, Math.max(60, rr.height - menu.offsetHeight - 6)))+'px';
+  }
   function sortBy(asc){
     const t = T(), b = box(), { R, C } = dim(), col = st.ac;
     const multi = b.r2>b.r1;
@@ -9697,6 +9879,11 @@ function bodyTable(body, n, evMode){
     if(thc || thr || all){
       e.preventDefault(); if(ed) commitEdit();
       if(all){ setSel({ or:0, oc:0, fr:R-1, fc:C-1, ar:0, ac:0 }, { noScroll:true }); focusCin(); return; }
+      if((e.ctrlKey || e.metaKey) && (thc || thr)){   // Ctrl+클릭: 행(열)을 하나씩 더하거나 빼기
+        const axis = thc ? 'c' : 'r', i = +(thc ? thc.dataset.hc : thr.dataset.hr);
+        const set = new Set(lineSel(axis) || []); if(set.has(i) && set.size>1) set.delete(i); else set.add(i);
+        selectLines(axis, [...set].sort((x, y) => x-y)); focusCin(); return;
+      }
       if(thc){ const c = +thc.dataset.hc; if(e.shiftKey) setSel({ fr:R-1, fc:c, or:0 }, { noScroll:true }); else setSel({ or:0, oc:c, fr:R-1, fc:c, ar:0, ac:c }, { noScroll:true }); drag = { kind:'cols' }; }
       else{ const r = +thr.dataset.hr; if(e.shiftKey) setSel({ fr:r, fc:C-1, oc:0 }, { noScroll:true }); else setSel({ or:r, oc:0, fr:r, fc:C-1, ar:r, ac:0 }, { noScroll:true }); drag = { kind:'rows' }; }
       try{ grid.setPointerCapture(e.pointerId); }catch(_){} focusCin();
@@ -9760,6 +9947,13 @@ function bodyTable(body, n, evMode){
   });
   grid.addEventListener('scroll', drawSoon, { passive:true });
   grid.addEventListener('contextmenu', e => {
+    const th = e.target.closest && e.target.closest('th[data-hr], th[data-hc]');
+    if(th){   // 행 번호 · 열 문자에서 우클릭: 행·열 통째 메뉴 (고른 줄 밖이면 그 줄만 고른다)
+      e.preventDefault(); if(ed) commitEdit();
+      const axis = th.dataset.hr!=null ? 'r' : 'c', i = +(axis==='r' ? th.dataset.hr : th.dataset.hc), cur = lineSel(axis);
+      if(!cur || !cur.includes(i)) selectLines(axis, [i]);
+      openLineMenu(axis, e.clientX, e.clientY); return;
+    }
     const td = e.target.closest && e.target.closest('td[data-r]'); if(!td) return;
     e.preventDefault();
     const r = +td.dataset.r, c = +td.dataset.c, b = box();
@@ -9840,6 +10034,8 @@ function bodyTable(body, n, evMode){
     it('잘라내기  Ctrl+X', () => doCopy(true)); it('복사  Ctrl+C', () => doCopy(false)); it('붙여넣기  Ctrl+V', pasteFromButton); sep();
     it('위에 행 '+nr+'개 삽입', () => insRows(b.r1, nr)); it('아래에 행 '+nr+'개 삽입', () => insRows(b.r2+1, nr));
     it('왼쪽에 열 '+nc+'개 삽입', () => insCols(b.c1, nc)); it('오른쪽에 열 '+nc+'개 삽입', () => insCols(b.c2+1, nc)); sep();
+    { const lc = sheetLineCut && sheetLineCut.nid===nid ? sheetLineCut : null;
+      if(lc) it('잘라낸 '+lineWord(lc.axis)+' '+lc.lines.length+'개 삽입 ('+(lc.axis==='r' ? (b.r1+1)+'행 앞에' : colName(b.c1)+'열 앞에')+')', () => insertCutLines(lc.axis==='r' ? b.r1 : b.c1), 'p'); }
     it('행 '+nr+'개 삭제', () => delRows(b.r1, nr), 'd'); it('열 '+nc+'개 삭제', () => delCols(b.c1, nc), 'd'); sep();
     it('내용 지우기  Delete', clearBox); it('서식 지우기', clearFmt); it('셀 서식…  Ctrl+1', () => openFormat()); it('셀 병합', () => doMerge(false)); it('병합 해제', unMerge); sep();
     it('정렬 가→하 (이 열)', () => sortBy(true)); it('정렬 하→가 (이 열)', () => sortBy(false)); sep();
@@ -10050,7 +10246,10 @@ function bodyTable(body, n, evMode){
   const bRows = dd('행·열', '행 · 열 삽입 / 삭제', () => { const b = box(), nr = b.r2-b.r1+1, nc = b.c2-b.c1+1; return [
     ['위에 행 '+nr+'개 삽입', () => insRows(b.r1, nr)], ['아래에 행 '+nr+'개 삽입', () => insRows(b.r2+1, nr)],
     ['왼쪽에 열 '+nc+'개 삽입', () => insCols(b.c1, nc)], ['오른쪽에 열 '+nc+'개 삽입', () => insCols(b.c2+1, nc)], null,
-    ['행 '+nr+'개 삭제', () => delRows(b.r1, nr), 'd'], ['열 '+nc+'개 삭제', () => delCols(b.c1, nc), 'd']]; });
+    ['행 '+nr+'개 삭제', () => delRows(b.r1, nr), 'd'], ['열 '+nc+'개 삭제', () => delCols(b.c1, nc), 'd'], null,
+    ['행 '+nr+'개 잘라내기 (옮기기용)', () => cutLines('r', lineSel('r') || Array.from({ length:nr }, (_, i) => b.r1+i))],
+    ['열 '+nc+'개 잘라내기 (옮기기용)', () => cutLines('c', lineSel('c') || Array.from({ length:nc }, (_, i) => b.c1+i))]]
+    .concat((sheetLineCut && sheetLineCut.nid===nid) ? [['잘라낸 '+lineWord(sheetLineCut.axis)+' '+sheetLineCut.lines.length+'개 삽입 ('+(sheetLineCut.axis==='r' ? (b.r1+1)+'행' : colName(b.c1)+'열')+' 앞에)', () => insertCutLines(sheetLineCut.axis==='r' ? b.r1 : b.c1)]] : []); });
   const bView = dd('보기', '보기 · 틀 고정 · 크기', () => { const fr = T().frz || {}, s = (fr.r?1:0)+(fr.c?2:0); return [
     [ck(s===0,'틀 고정 없음'), () => setFrz(0)], [ck(s===1,'첫 행 고정'), () => setFrz(1)], [ck(s===2,'첫 열 고정'), () => setFrz(2)], [ck(s===3,'첫 행·첫 열 고정'), () => setFrz(3)], null,
     ['전체 열 한눈에 보기', () => fitWidth()], ['원래 크기 (100%)', () => setZoom(1)], ['표 크게', () => setZoom(z*1.2)], ['표 작게', () => setZoom(z/1.2)], null,
