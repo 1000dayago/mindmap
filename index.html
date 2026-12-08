@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>마인드맵</title>
-<meta name="app-version" content="202612081110">
+<meta name="app-version" content="202612081745">
 <style>
 :root{
   --bg:#e8ecf8;
@@ -1029,6 +1029,7 @@ table.sheet th{font-size:var(--thfs,11.5px)}
 .evck{width:26px;height:26px;border-radius:50%;border:2.5px solid color-mix(in srgb,var(--text) 50%,transparent);background:var(--panel-solid,#fff);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;padding:0}
 .evck:hover{border-color:#10b981}
 .evck.on{background:#10b981;border-color:#10b981}
+.evck.pq{border-color:#10b981;background:conic-gradient(#10b981 0 var(--qd,0deg),var(--panel-solid,#fff) var(--qd,0deg) 360deg)}
 .evrow.done{opacity:.72}
 .evrow.done .tt b{text-decoration:line-through;opacity:.6}
 .evrow .dnl{color:#10b981;font-weight:800;display:block;font-size:11.5px}
@@ -1089,7 +1090,7 @@ table.sheet th.corner .rz.rc:hover{background:color-mix(in srgb,var(--accent) 35
 .evrow .swic.del{background:#ef4444}
 .evrow .swic.und{background:#f59e0b}
 .evrow .swic.go{box-shadow:0 0 0 4px color-mix(in srgb,currentColor 0%,transparent),0 4px 14px rgba(0,0,0,.28)}
-@media(max-width:820px){.evrow .evck{display:none}}
+
 
 .synctabs{display:flex;gap:6px;margin:2px 0 12px}
 .synctabs button{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 2px 7px;border-radius:16px;background:var(--bg);color:var(--sub);font-size:11px;font-weight:800;min-width:0;border:1.5px solid transparent;transition:background .14s,color .14s}
@@ -1812,6 +1813,7 @@ function normEvent(r){
   evNormContent(ev, r);
   if(r.dn && typeof r.dn==='object'){ const dn = {}; Object.keys(r.dn).slice(0,400).forEach(k => { if(isD(k) && isD(r.dn[k])) dn[k] = r.dn[k]; }); if(Object.keys(dn).length) ev.dn = dn; }
   if(ev.dn && ev.repeat==='none'){ const v = Object.values(ev.dn)[0]; ev.dn = { [ev.date]: v }; }
+  if(!ev.dn && ev.repeat==='none' && [1,2,3].includes(+r.pg)) ev.pg = +r.pg;
   if(ev.allDay){ ev.time = ''; ev.endTime = ''; }
   else if(!ev.time) ev.time = '09:00';
   if(ev.repeat!=='none') ev.endDate = '';
@@ -3757,7 +3759,7 @@ function exportPNG(){
 }
 
 /* ===================== 새 버전 알림 (PC: 다운로드 · 폰/웹: 새로고침) ===================== */
-const APP_VER = '202612081110';
+const APP_VER = '202612081745';
 const PAGES_URL = 'https://1000dayago.github.io/mindmap/index.html';
 function verFmt(v){ return v.length===12 ? v.slice(0,4)+'.'+v.slice(4,6)+'.'+v.slice(6,8)+' '+v.slice(8,10)+':'+v.slice(10) : v; }
 function verBar(remote, text){
@@ -6213,8 +6215,17 @@ function renderCal0(){
 function isRep(ev){ return !!(ev.repeat && ev.repeat!=='none'); }
 function doneKey(ev, ds){ return isRep(ev) ? ds : ev.date; }      // 반복 일정은 날짜별로, 한 번짜리는 일정 전체로 완료
 function doneOf(ev, ds){ return (ev.dn && ev.dn[doneKey(ev, ds)]) || ''; }
+function evProg(ev, ds){ if(doneOf(ev, ds)) return 4; return isRep(ev) ? 0 : Math.max(0, Math.min(3, +ev.pg||0)); }   // 0~4 (4분할 진행: 25%씩)
+function evProgTap(ev, ds){
+  if(isRep(ev)){ setEvDone(ev, ds, !doneOf(ev, ds)); return; }
+  const q = evProg(ev, ds);
+  if(q>=4){ setEvDone(ev, ds, false); return; }
+  if(q===3){ setEvDone(ev, ds, true); return; }
+  ev.pg = q+1; saveSoon();
+}
+function evckAttr(q, dn){ return { cls:'evck'+(dn ? ' on' : (q ? ' pq' : '')), style:q && !dn ? '--qd:'+(q*90)+'deg' : null }; }
 function setEvDone(ev, ds, on){
-  const k = doneKey(ev, ds);
+  const k = doneKey(ev, ds); if(!isRep(ev)) delete ev.pg;
   if(on){
     ev.dn = ev.dn || {}; ev.dn[k] = todayStr();
     const ks = Object.keys(ev.dn); if(ks.length>400){ ks.sort((a, b) => ev.dn[a].localeCompare(ev.dn[b])); delete ev.dn[ks[0]]; }
@@ -6339,7 +6350,7 @@ function grpList0(){
   return Object.values(m).map(g => {
     g.evs.sort((a, b) => a.date.localeCompare(b.date) || (a.ord==null ? 1e15 : a.ord)-(b.ord==null ? 1e15 : b.ord) || (a.time||'').localeCompare(b.time||'') || a.title.localeCompare(b.title));
     const cnt = g.evs.filter(e => !isRep(e));
-    g.total = cnt.length; g.done = cnt.filter(e => doneOf(e, e.date)).length;
+    g.total = cnt.length; g.done = cnt.filter(e => doneOf(e, e.date)).length; g.pq = cnt.reduce((a, e) => a+evProg(e, e.date), 0); g.pct = g.total ? Math.round(g.pq*25/g.total) : 0;
     { const und = cnt.length>g.done, auto = g.total>0 && !und && !g.evs.some(e => isRep(e)); g.fin = (g.rfin && !und) || (auto && !g.ropen); if(g.ropen && und) gfinClr.push(g.name); }
     g.nf = cnt.length ? cnt[0].date : ''; g.nt = cnt.length ? cnt.reduce((m2, e) => { const z = e.endDate||e.date; return z>m2 ? z : m2; }, cnt[0].date) : '';
     g.from = g.evs.length ? g.evs[0].date : ''; g.to = g.evs.length ? g.evs.reduce((m2, e) => { const z = e.endDate||e.date; return z>m2 ? z : m2; }, g.evs[0].date) : '';
@@ -6486,9 +6497,9 @@ function grpArea(){
     box.append(h('div',{ class:'ghead' },
       SHR.on ? shrGrpChk(g) : null,
       h('button',{ type:'button', class:'gtog', 'aria-label':'접기·펴기', onclick:() => { gfoldSet(g.name, !closed); renderCal(); } }, closed ? '▸' : '▾'),
-      h('button',{ type:'button', class:'evck gck', title:'그룹 전체 완료 — 안의 일정이 모두 완료되고 완료 탭으로 옮겨져요', 'aria-label':'그룹 전체 완료', onclick:e => { e.stopPropagation(); grpFinSet(g.name, true); } }),
+      h('button',{ type:'button', class:'evck gck'+(g.pct ? ' pq' : ''), style:g.pct ? '--qd:'+(g.pct*3.6)+'deg' : null, title:'진행 '+g.pct+'% · 누르면 그룹 전체 완료 — 안의 일정이 모두 완료되고 완료 탭으로 옮겨져요', 'aria-label':'그룹 전체 완료', onclick:e => { e.stopPropagation(); grpFinSet(g.name, true); } }),
       h('button',{ type:'button', class:'gname', title:'누르면 달력에서 이 그룹만 강조', onclick:() => { cal.grp = cal.grp===g.name ? '' : g.name; renderCal(); } },
-        h('span',{ class:'gd' }), h('b',{}, g.name), h('small',{}, g.total ? g.done+'/'+g.total+' 완료' : (g.evs.length ? g.evs.length+'개' : '비어 있음')), pjTagOn() ? pjTag(grpProj(g.name)) : null),
+        h('span',{ class:'gd' }), h('b',{}, g.name), h('small',{}, g.total ? g.done+'/'+g.total+' 완료 · '+g.pct+'%' : (g.evs.length ? g.evs.length+'개' : '비어 있음')), pjTagOn() ? pjTag(grpProj(g.name)) : null),
       (g.refs && g.refs.length) ? h('button',{ type:'button', class:'gnode', title:'연결된 노드로 이동', 'aria-label':'연결된 노드로 이동', html:ic('mindmap',15), onclick:() => refOpen(g.refs) }) : null,
       gMemoIcon(g),
       hidEye('g', g.name, hid, g.name),
@@ -6541,10 +6552,10 @@ function openGroupDetail(name){
     b.innerHTML = '';
     const g = grpList().find(x => x.name===name);
     if(!g){ closeSheet(true); return; }
-    const pct = g.total ? Math.round(g.done*100/g.total) : 0;
+    const pct = g.total ? g.pct : 0;
     b.append(h('div',{ class:'gprog', style:gv(g.color) },
       h('div',{ class:'gbar' }, h('i',{ style:'width:'+pct+'%' })),
-      h('small',{}, (g.total ? g.done+'/'+g.total+' 완료' : '일정 '+g.evs.length+'개')+(g.from ? ' · '+fmtMD(g.from)+(g.to!==g.from ? ' ~ '+fmtMD(g.to) : '') : ''))));
+      h('small',{}, (g.total ? g.done+'/'+g.total+' 완료 · '+g.pct+'%' : '일정 '+g.evs.length+'개')+(g.from ? ' · '+fmtMD(g.from)+(g.to!==g.from ? ' ~ '+fmtMD(g.to) : '') : ''))));
     b.append(h('div',{ class:'row', style:'gap:6px;margin:2px 0 6px' },
       h('button',{ type:'button', class:'btn', style:'flex:1', title:'그룹 개요와 일정 전체를 카톡·문자로 공유해요', onclick:() => shrGroupAll(g, false), html:ic('share',15)+' 그룹 전체 공유' }),
       h('button',{ type:'button', class:'btn', style:'flex:1', title:'그룹 개요(메모)와 링크만 공유해요', onclick:() => shrGroupAll(g, true), html:ic('share',15)+' 개요·링크만' })));
@@ -6770,7 +6781,7 @@ function pickSection(){
   (cal.pick||[]).forEach(k => {
     if(k.startsWith('g:')){
       const g = grpList().find(x => x.name===k.slice(2)); if(!g) return;
-      const pct = g.total ? Math.round(g.done*100/g.total) : 0, nx = grpNextEv(g);
+      const pct = g.total ? g.pct : 0, nx = grpNextEv(g);
       const box = h('div',{ class:'ggrp foc', style:gv(g.color) },
         h('div',{ class:'ghead' }, h('span',{ class:'gd' }), h('b',{}, g.name), h('small',{}, g.total ? g.done+'/'+g.total+' 완료 · '+pct+'%' : g.evs.length+'개'), gMemoIcon(g), h('span',{ class:'sp' }),
           h('button',{ type:'button', class:'gab', title:'다음 단계 완료 · 하루 미루기 · 템플릿 등 빠른 메뉴', onclick:() => grpBarMenu(g.name) }, '메뉴'), h('button',{ type:'button', class:'gab', onclick:() => openGroupDetail(g.name) }, '상세')));
@@ -6919,7 +6930,7 @@ function grpDelAll(g){
 }
 function grpBarMenu(name){
   const g = grpList().find(x => x.name===name); if(!g) return;
-  const nx = grpNextEv(g), pct = g.total ? Math.round(g.done*100/g.total) : 0;
+  const nx = grpNextEv(g), pct = g.total ? g.pct : 0;
   openSheet(name, b => {
     b.append(h('p',{ class:'note' }, (g.total ? g.done+'/'+g.total+' 완료 ('+pct+'%)' : '일정 '+g.evs.length+'개')+(nx ? ' · 다음: '+nx.title+' ('+fmtMD(nx.date)+')' : '')));
     const later = nx ? g.evs.filter(e => !isRep(e) && !doneOf(e, e.date) && g.evs.indexOf(e)>=g.evs.indexOf(nx)) : [];
@@ -6959,7 +6970,7 @@ function fmtRangeCompact(a, b){
 function evCapText(ev){ return ev ? fmtRangeCompact(ev.date, ev.endDate)+(isRep(ev) ? ' ↻' : '') : ''; }
 function evnClone(x){ return x==null ? x : JSON.parse(JSON.stringify(x)); }
 function evnHash(s){ let h0 = 5381; for(let i=0;i<s.length;i++) h0 = ((h0*33) ^ s.charCodeAt(i)) >>> 0; return h0.toString(36); }
-function evnSig(n){ return evnHash(JSON.stringify([n.text||'', n.memo||'', n.memoH||'', n.checks||[], n.urls||[], n.table||null, n.mk==='check' ? (n.mv>=1 ? 1 : 0) : 0])); }
+function evnSig(n){ return evnHash(JSON.stringify([n.text||'', n.memo||'', n.memoH||'', n.checks||[], n.urls||[], n.table||null, n.mk==='check' ? (n.mv>=1 ? 4 : 0) : (n.mk==='clock' ? (n.mv||0) : 0)])); }
 
 /* ---------- 일정 내용 정리 (불러올 때 · 저장할 때) ---------- */
 function evNormContent(ev, r){
@@ -7227,7 +7238,7 @@ function evnPushNode(n, ev){   // 일정 → 노드. 바뀐 게 있으면 true
   const set = (k, v) => { if(JSON.stringify(n[k])!==JSON.stringify(v)){ n[k] = v; ch = true; } };
   set('text', ev.title); set('memo', ev.memo||''); set('memoH', ev.memoH||'');
   set('checks', evnClone(ev.checks||[])); set('urls', evnClone(ev.urls||[])); set('table', ev.table ? evnClone(ev.table) : null);
-  if(!isRep(ev)){ if(n.mk!=='check'){ n.mk = 'check'; ch = true; } const v = doneOf(ev, ev.date) ? 1 : 0; if(n.mv!==v){ n.mv = v; ch = true; } }
+  if(!isRep(ev)){ if(n.mk!=='clock'){ n.mk = 'clock'; ch = true; } const v = evProg(ev, ev.date); if(n.mv!==v){ n.mv = v; ch = true; } }
   const sg = evnSig(n); if(n.esig!==sg){ n.esig = sg; ch = true; }
   return ch;
 }
@@ -7240,7 +7251,7 @@ function evnPullNode(n){   // 노드 → 일정 (노드 내용이 마지막 맞�
   const before = JSON.stringify([ev.memo||'', ev.memoH||'', ev.checks||[], ev.urls||[], ev.table||null]);
   evApplyContent(ev, { memo:n.memo, memoH:n.memoH, checks:n.checks, urls:n.urls, table:n.table });
   if(JSON.stringify([ev.memo||'', ev.memoH||'', ev.checks||[], ev.urls||[], ev.table||null])!==before) ch = true;
-  if(n.mk==='check' && !isRep(ev)){ const want = n.mv>=1; if(!!doneOf(ev, ev.date)!==want){ setEvDone(ev, ev.date, want); ch = true; } }
+  if((n.mk==='check' || n.mk==='clock') && !isRep(ev)){ const want = n.mk==='check' ? (n.mv>=1 ? 4 : 0) : Math.max(0, Math.min(4, n.mv||0)); if(evProg(ev, ev.date)!==want){ if(want===4) setEvDone(ev, ev.date, true); else { if(doneOf(ev, ev.date)) setEvDone(ev, ev.date, false); if(want) ev.pg = want; else delete ev.pg; } ch = true; } }
   if(ch) saveSoon();
   return ch;
 }
@@ -7735,7 +7746,7 @@ function exportRows(from, to){
   }
   return out.map(x => {
     if(x.g){
-      const g = x.g, f0 = d => (+d.slice(5,7))+'/'+(+d.slice(8,10))+'('+DOW[dow(d)]+')', pct = g.total ? Math.round(g.done*100/g.total) : 0;
+      const g = x.g, f0 = d => (+d.slice(5,7))+'/'+(+d.slice(8,10))+'('+DOW[dow(d)]+')', pct = g.total ? g.pct : 0;
       const alld = g.total>0 && g.done===g.total, st0 = alld ? '완료' : (g.from>today ? '예정' : '진행 중');
       return { ds:x.ds, year:x.ds.slice(0,4), date:(+x.ds.slice(5,7))+'월 '+(+x.ds.slice(8,10))+'일 ('+DOW[dow(x.ds)]+')', title:'* '+g.name,
         start:f0(g.from), end:f0(g.to), group:g.name, status:st0, stat:g.total ? '완료 '+g.done+'/'+g.total+' ('+pct+'%)' : st0, memo:'그룹 전체 일정 '+g.evs.length+'개', isGroup:true };
@@ -7803,8 +7814,9 @@ function evRow0(ev, ds, o){
   if(ev.refs && ev.refs.length) tags.push(h('button',{class:'tg mm rt',type:'button',title:'연결된 노드로 이동',html:ic('link',13),onclick:e => { e.stopPropagation(); refOpen(ev.refs); }}));
   const go = o.go ? h('button',{class:'mini',title:'이 날짜로 이동',html:ic('calendar',15),onclick:e => { e.stopPropagation(); cal.search = false; cal.q = ''; cal.date = ds; cal.sel = ds; cal.view = 'day'; renderCal(); }}) : null;
   const dn = doneOf(ev, ds), dm = dn ? dn.split('-') : null;
-  const ck = h('button',{ class:'evck'+(dn?' on':''), type:'button', title:dn ? '완료 취소' : '완료 체크', 'aria-label':dn ? '완료 취소' : '완료 체크', html:dn ? ic('check',13) : '',
-    onclick:e => { e.stopPropagation(); setEvDone(ev, ds, !dn); refreshEvViews(); } });
+  const q = evProg(ev, ds), ca = evckAttr(q, dn), ctl = dn ? '완료 취소 (진행 0%로)' : (isRep(ev) ? '완료 체크' : '진행 '+(q*25)+'% — 누르면 '+((q+1)*25)+'%'+(q===3 ? ' (완료)' : ''));
+  const ck = h('button',{ class:ca.cls, style:ca.style, type:'button', title:ctl, 'aria-label':ctl, html:dn ? ic('check',13) : '',
+    onclick:e => { e.stopPropagation(); evProgTap(ev, ds); refreshEvViews(); try{ evnSoon(); }catch(_){} } });
   return h('div',{ class:'evrow'+(dn?' done':''), role:'button', tabindex:'0', style:'--c:'+evColor(ev), onclick:(o.dbl===false || dn) ? () => openEventEditor(ev.id,{ ds, back:o.back }) : openEvOnDbl(ev, ds), title:(o.dbl===false || dn) ? (dn ? '눌러서 완료 일정 수정' : null) : '두 번 누르면 수정', onkeydown:e => { if(e.key==='Enter' && e.target===e.currentTarget) openEventEditor(ev.id,{ ds }); } },
     ck,
     h('span',{class:'tm'}, ...(o.showDate ? [h('span',{}, fmtMD(ds)), ev.allDay ? null : h('span',{}, ev.time)] : (ev.allDay ? [h('span',{}, '종일')] : [h('span',{}, ev.time), ev.endTime ? h('span',{ class:'tme' }, '~'+ev.endTime) : null]))),
@@ -8054,7 +8066,7 @@ function spanBars(ws, maxLanes, withSingles){
     if(fz) return;   // 완료한 그룹은 달력에서 숨긴다 (완료 탭에서 확인)
     if(g.nf>we || g.nt<ws || HID.g.has(g.name) || HID.mode==='solo') return;
     if(cal.grp && g.name!==cal.grp) return;   // 그룹을 골라 보는 중이면 다른 그룹 막대는 숨긴다
-    const pct = g.total ? Math.round(g.done*100/g.total) : 0, label = g.name+(g.total ? ' · '+pct+'%' : '');
+    const pct = g.total ? g.pct : 0, label = g.name+(g.total ? ' · '+pct+'%' : '');
     const c1 = Math.max(0, dayDiff(ws, g.nf)), cr = Math.min(6, dayDiff(ws, g.nt));
     let w = 30; for(const ch of label) w += ch.charCodeAt(0)>255 ? 10.5 : 6.2;
     const calW = (window.matchMedia && matchMedia('(min-width:821px)').matches) ? Math.min(window.innerWidth, 1200)*0.62 : window.innerWidth-24, cellW = Math.max(36, (calW-30)/7);
