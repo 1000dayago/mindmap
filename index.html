@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>마인드맵</title>
-<meta name="app-version" content="202612081745">
+<meta name="app-version" content="202612100905">
 <style>
 :root{
   --bg:#e8ecf8;
@@ -1029,6 +1029,7 @@ table.sheet th{font-size:var(--thfs,11.5px)}
 .evck{width:26px;height:26px;border-radius:50%;border:2.5px solid color-mix(in srgb,var(--text) 50%,transparent);background:var(--panel-solid,#fff);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;padding:0}
 .evck:hover{border-color:#10b981}
 .evck.on{background:#10b981;border-color:#10b981}
+.evck.hold{transform:scale(.86);transition:transform .6s}
 .evck.pq{border-color:#10b981;background:conic-gradient(#10b981 0 var(--qd,0deg),var(--panel-solid,#fff) var(--qd,0deg) 360deg)}
 .evrow.done{opacity:.72}
 .evrow.done .tt b{text-decoration:line-through;opacity:.6}
@@ -3759,7 +3760,7 @@ function exportPNG(){
 }
 
 /* ===================== 새 버전 알림 (PC: 다운로드 · 폰/웹: 새로고침) ===================== */
-const APP_VER = '202612081745';
+const APP_VER = '202612100905';
 const PAGES_URL = 'https://1000dayago.github.io/mindmap/index.html';
 function verFmt(v){ return v.length===12 ? v.slice(0,4)+'.'+v.slice(4,6)+'.'+v.slice(6,8)+' '+v.slice(8,10)+':'+v.slice(10) : v; }
 function verBar(remote, text){
@@ -6223,6 +6224,21 @@ function evProgTap(ev, ds){
   if(q===3){ setEvDone(ev, ds, true); return; }
   ev.pg = q+1; saveSoon();
 }
+function evProgReset(ev, ds){   // 진행 0%로 되돌리기 (취소 가능)
+  const q0 = evProg(ev, ds); if(!q0){ toast('이미 0%예요'); return; }
+  const back = () => { if(q0>=4) setEvDone(ev, ds, true); else { if(doneOf(ev, ds)) setEvDone(ev, ds, false); ev.pg = q0; saveSoon(); } refreshEvViews(); try{ evnSoon(); }catch(_){} };
+  if(doneOf(ev, ds)) setEvDone(ev, ds, false); delete ev.pg; saveSoon(); refreshEvViews(); try{ evnSoon(); }catch(_){}
+  toast('“'+(ev.title||'일정')+'” 진행을 0%로 되돌렸어요', { label:'취소', fn:back });
+}
+function evckHold(ck, ev, ds){   // 동그라미를 길게 누르면(또는 PC 우클릭) 0%로
+  let tm = 0, x0 = 0, y0 = 0;
+  const clr = () => { clearTimeout(tm); tm = 0; ck.classList.remove('hold'); };
+  ck.addEventListener('pointerdown', e => { if(e.button>0) return; x0 = e.clientX; y0 = e.clientY; clr(); ck.classList.add('hold');
+    tm = setTimeout(() => { tm = 0; ck.classList.remove('hold'); ck._lp = true; try{ navigator.vibrate && navigator.vibrate(30); }catch(_){} evProgReset(ev, ds); setTimeout(() => { ck._lp = false; }, 700); }, 600); });
+  ck.addEventListener('pointermove', e => { if(tm && Math.hypot(e.clientX-x0, e.clientY-y0)>10) clr(); });
+  ['pointerup','pointercancel','pointerleave'].forEach(k => ck.addEventListener(k, () => { if(tm) clr(); }));
+  ck.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); if(ck._lp) return; clr(); evProgReset(ev, ds); });
+}
 function evckAttr(q, dn){ return { cls:'evck'+(dn ? ' on' : (q ? ' pq' : '')), style:q && !dn ? '--qd:'+(q*90)+'deg' : null }; }
 function setEvDone(ev, ds, on){
   const k = doneKey(ev, ds); if(!isRep(ev)) delete ev.pg;
@@ -7814,9 +7830,10 @@ function evRow0(ev, ds, o){
   if(ev.refs && ev.refs.length) tags.push(h('button',{class:'tg mm rt',type:'button',title:'연결된 노드로 이동',html:ic('link',13),onclick:e => { e.stopPropagation(); refOpen(ev.refs); }}));
   const go = o.go ? h('button',{class:'mini',title:'이 날짜로 이동',html:ic('calendar',15),onclick:e => { e.stopPropagation(); cal.search = false; cal.q = ''; cal.date = ds; cal.sel = ds; cal.view = 'day'; renderCal(); }}) : null;
   const dn = doneOf(ev, ds), dm = dn ? dn.split('-') : null;
-  const q = evProg(ev, ds), ca = evckAttr(q, dn), ctl = dn ? '완료 취소 (진행 0%로)' : (isRep(ev) ? '완료 체크' : '진행 '+(q*25)+'% — 누르면 '+((q+1)*25)+'%'+(q===3 ? ' (완료)' : ''));
+  const q = evProg(ev, ds), ca = evckAttr(q, dn), ctl = (dn ? '완료 취소 (진행 0%로)' : (isRep(ev) ? '완료 체크' : '진행 '+(q*25)+'% — 누르면 '+((q+1)*25)+'%'+(q===3 ? ' (완료)' : '')))+(q ? ' · 길게 누르면 0%로' : '');
   const ck = h('button',{ class:ca.cls, style:ca.style, type:'button', title:ctl, 'aria-label':ctl, html:dn ? ic('check',13) : '',
-    onclick:e => { e.stopPropagation(); evProgTap(ev, ds); refreshEvViews(); try{ evnSoon(); }catch(_){} } });
+    onclick:e => { e.stopPropagation(); if(ck._lp){ ck._lp = false; return; } evProgTap(ev, ds); refreshEvViews(); try{ evnSoon(); }catch(_){} } });
+  evckHold(ck, ev, ds);
   return h('div',{ class:'evrow'+(dn?' done':''), role:'button', tabindex:'0', style:'--c:'+evColor(ev), onclick:(o.dbl===false || dn) ? () => openEventEditor(ev.id,{ ds, back:o.back }) : openEvOnDbl(ev, ds), title:(o.dbl===false || dn) ? (dn ? '눌러서 완료 일정 수정' : null) : '두 번 누르면 수정', onkeydown:e => { if(e.key==='Enter' && e.target===e.currentTarget) openEventEditor(ev.id,{ ds }); } },
     ck,
     h('span',{class:'tm'}, ...(o.showDate ? [h('span',{}, fmtMD(ds)), ev.allDay ? null : h('span',{}, ev.time)] : (ev.allDay ? [h('span',{}, '종일')] : [h('span',{}, ev.time), ev.endTime ? h('span',{ class:'tme' }, '~'+ev.endTime) : null]))),
